@@ -35,6 +35,7 @@ Compares patches while ignoring:
 Detects:
 - Meaningful code changes that differ from upstream
 - Added or removed change lines
+- The specific changed patch lines; locally changed lines are linked to their source location
 
 ## Error Codes
 
@@ -52,8 +53,13 @@ Issued when patch content differs from upstream:
 
 ```
 Patch differs from upstream: Patch content differs from upstream (not just line numbers/context)
-Lines added locally not in upstream: 2 line(s)
+Patch differs from upstream: Changed line: local '+        result = malloc(strlen(input) + 1);'; upstream '+        result = malloc(strlen(input));'
 ```
+
+Each difference reports the exact added or removed patch line. When the local
+patch contains the differing line, the warning snippet points to that line;
+upstream-only lines are included in the warning text because they have no local
+source location.
 
 ## Example
 

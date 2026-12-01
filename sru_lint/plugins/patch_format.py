@@ -1,6 +1,9 @@
 from sru_lint.common.debian.dep3 import check_dep3_compliance
 from sru_lint.common.debian.upstream_fetcher import fetch_patch_from_upstream
-from sru_lint.common.debian.upstream_patch import UpstreamReference, compare_patch_content
+from sru_lint.common.debian.upstream_patch import (
+    UpstreamReference,
+    compare_patch_content_detailed,
+)
 from sru_lint.common.errors import ErrorCode
 from sru_lint.common.feedback import FeedbackItem, Severity, SourceSpan
 from sru_lint.common.logging import get_logger
@@ -190,25 +193,29 @@ class PatchFormat(Plugin):
                 return
 
             # Compare patches
-            matches, differences = compare_patch_content(patch_content, upstream_patch)
+            matches, differences = compare_patch_content_detailed(patch_content, upstream_patch)
 
             if not matches and differences:
                 self.logger.debug(f"Patch differs from upstream: {differences}")
 
-                source_span = SourceSpan(
-                    path=processed_file.path,
-                    start_line=1,
-                    start_col=1,
-                    end_line=1,
-                    end_col=1,
-                    content=processed_file.source_span.content,
-                    content_with_context=processed_file.source_span.content_with_context,
-                )
-
                 # Create feedback for each difference
-                for diff_msg in differences:
+                for difference in differences:
+                    source_span = processed_file.source_span
+                    if difference.local_line and difference.local_line <= len(source_span.content):
+                        source_line = source_span.content[difference.local_line - 1]
+                        if source_line.line_number is not None:
+                            source_span = SourceSpan(
+                                path=processed_file.path,
+                                start_line=source_line.line_number,
+                                start_col=1,
+                                end_line=source_line.line_number,
+                                end_col=1,
+                                content=[source_line],
+                                content_with_context=[source_line],
+                            )
+
                     feedback = FeedbackItem(
-                        message=f"Patch differs from upstream: {diff_msg}",
+                        message=f"Patch differs from upstream: {difference.message}",
                         rule_id=ErrorCode.PATCH_UPSTREAM_DIVERGED,
                         severity=Severity.WARNING,
                         span=source_span,

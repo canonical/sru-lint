@@ -7,6 +7,7 @@ import unittest
 from sru_lint.common.debian.upstream_patch import (
     UpstreamReference,
     compare_patch_content,
+    compare_patch_content_detailed,
     extract_patch_hunks,
 )
 
@@ -110,6 +111,24 @@ Origin: upstream
 class TestPatchComparison(unittest.TestCase):
     """Test comparing patches."""
 
+    def test_gitlab_mail_trailer_is_not_a_removed_patch_line(self):
+        local = """--- a/file.c
++++ b/file.c
+@@ -1 +1 @@
+-old
++new
+"""
+        upstream = local + "-- \nGitLab\n"
+
+        self.assertEqual(compare_patch_content(local, upstream), (True, []))
+
+        matches, differences = compare_patch_content_detailed(
+            local.replace("+new", "+backported"), upstream
+        )
+        self.assertFalse(matches)
+        self.assertTrue(any("'+backported'" in d.message for d in differences))
+        self.assertFalse(any("GitLab" in d.message or "'-- '" in d.message for d in differences))
+
     def test_identical_patches(self):
         """Identical patches should match."""
         patch1 = """--- a/file.c
@@ -143,6 +162,105 @@ class TestPatchComparison(unittest.TestCase):
         matches, diffs = compare_patch_content(patch1, patch2)
         self.assertFalse(matches)
         self.assertTrue(any("content differs" in d.lower() for d in diffs))
+
+    def test_changed_line_reports_both_snippets_and_local_line(self):
+        local = """--- a/file.c
++++ b/file.c
+@@ -1 +1 @@
+-old
++new-local
+"""
+        upstream = """--- a/file.c
++++ b/file.c
+@@ -1 +1 @@
+-old
++new-upstream
+"""
+        matches, differences = compare_patch_content_detailed(local, upstream)
+
+        self.assertFalse(matches)
+        changed_line = next(d for d in differences if d.message.startswith("Changed line:"))
+        self.assertIn("'+new-local'", changed_line.message)
+        self.assertIn("'+new-upstream'", changed_line.message)
+        self.assertEqual(changed_line.local_line, 5)
+
+    def test_changed_line_is_reported_with_operation(self):
+        local = """--- a/file.c
++++ b/file.c
+@@ -1 +1,2 @@
+ context
++local addition
+"""
+        upstream = """--- a/file.c
++++ b/file.c
+@@ -1 +1,2 @@
+ context
++upstream addition
+"""
+        _, differences = compare_patch_content_detailed(local, upstream)
+
+        messages = [difference.message for difference in differences]
+        self.assertIn(
+            "Changed line: local '+local addition'; upstream '+upstream addition'", messages
+        )
+
+    def test_upstream_only_line_is_reported_as_missing_locally(self):
+        local = """--- a/file.c
++++ b/file.c
+@@ -1 +1,2 @@
+ context
++shared
+"""
+        upstream = """--- a/file.c
++++ b/file.c
+@@ -1 +1,3 @@
+ context
++shared
++upstream-only
+"""
+        _, differences = compare_patch_content_detailed(local, upstream)
+
+        missing = next(d for d in differences if "upstream-only" in d.message)
+        self.assertIn("missing locally", missing.message)
+        self.assertIsNone(missing.local_line)
+
+    def test_added_and_removed_lines_with_same_text_are_different(self):
+        local = """--- a/file.c
++++ b/file.c
+@@ -0,0 +1 @@
++same text
+"""
+        upstream = """--- a/file.c
++++ b/file.c
+@@ -1,1 +0,0 @@
+-same text
+"""
+        matches, differences = compare_patch_content_detailed(local, upstream)
+
+        self.assertFalse(matches)
+        changed_line = next(d for d in differences if d.message.startswith("Changed line:"))
+        self.assertIn("'+same text'", changed_line.message)
+        self.assertIn("'-same text'", changed_line.message)
+
+    def test_local_only_line_is_reported_as_added(self):
+        local = """--- a/file.c
++++ b/file.c
+@@ -1 +1,3 @@
+ context
++shared
++local-only
+"""
+        upstream = """--- a/file.c
++++ b/file.c
+@@ -1 +1,2 @@
+ context
++shared
+"""
+        _, differences = compare_patch_content_detailed(local, upstream)
+
+        local_only = next(d for d in differences if "local-only" in d.message)
+        self.assertIn("added locally", local_only.message)
+        self.assertEqual(local_only.local_line, 6)
 
     def test_context_only_differences(self):
         """Patches differing only in context should match."""

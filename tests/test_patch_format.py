@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from sru_lint.common.debian.upstream_patch import PatchDifference, UpstreamReference
 from sru_lint.common.errors import ErrorCode
 from sru_lint.common.feedback import FeedbackItem, Severity, SourceLine, SourceSpan
 from sru_lint.plugins.patch_format import PatchFormat
@@ -232,6 +233,27 @@ class TestPatchFormat(unittest.TestCase):
 
         # Should have feedback now
         self.assertGreater(len(self.plugin.feedback), 0)
+
+    @patch("sru_lint.plugins.patch_format.fetch_patch_from_upstream", return_value="upstream")
+    @patch(
+        "sru_lint.plugins.patch_format.compare_patch_content_detailed",
+        return_value=(False, [PatchDifference("Line added locally: '+new'", local_line=1)]),
+    )
+    def test_upstream_difference_points_to_local_patch_line(self, mock_compare, mock_fetch):
+        processed_file = create_test_processed_file(
+            "debian/patches/fix.patch", ["+new"], start_line=42
+        )
+        upstream_ref = UpstreamReference(url="https://example.com/fix.patch")
+
+        self.plugin._compare_with_upstream_patch(processed_file, "local patch", upstream_ref)
+
+        self.assertEqual(len(self.plugin.feedback), 1)
+        feedback = self.plugin.feedback[0]
+        self.assertEqual(feedback.span.start_line, 42)
+        self.assertEqual(feedback.span.end_line, 42)
+        self.assertEqual([line.content for line in feedback.span.lines_added], ["+new"])
+        mock_fetch.assert_called_once_with(upstream_ref.url, timeout=10)
+        mock_compare.assert_called_once_with("local patch", "upstream")
 
     @patch("sru_lint.plugins.patch_format.check_dep3_compliance")
     def test_multiple_patches_processing(self, mock_check_dep3):
