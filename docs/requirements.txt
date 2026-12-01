@@ -2,7 +2,7 @@
 canonical-sphinx~=0.6
 
 # Extensions previously auto-loaded by canonical-sphinx
-myst-parser~=5.2    # v5.0.0 causes version conflicts
+myst-parser~=4.0    # Sphinx 7 is required by sphinx-config-options
 sphinx-autobuild
 sphinx-design
 sphinx-notfound-page
@@ -28,5 +28,5 @@ sphinx-last-updated-by-git
 sphinx-sitemap
 
 # Vale dependencies
-rst2html
+docutils
 vale
