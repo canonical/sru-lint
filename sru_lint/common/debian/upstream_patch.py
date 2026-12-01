@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from sru_lint.common.logging import get_logger
 
 logger = get_logger("upstream_patch")
+
+_HUNK_HEADER_PATTERN = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
 @dataclass
@@ -72,6 +75,14 @@ class UpstreamReference:
         return ref
 
 
+@dataclass(frozen=True)
+class PatchDifference:
+    """A specific difference between a local patch and its upstream version."""
+
+    message: str
+    local_line: int | None = None
+
+
 def extract_patch_hunks(patch_content: str) -> list[str]:
     """
     Extract the actual diff hunks from a patch, excluding the DEP-3 header.
@@ -104,7 +115,19 @@ def extract_patch_hunks(patch_content: str) -> list[str]:
 
 def compare_patch_content(local_patch: str, upstream_patch: str) -> tuple[bool, list[str]]:
     """
-    Compare local patch against upstream patch.
+    Compare patches and return human-readable difference messages.
+
+    See :func:`compare_patch_content_detailed` for line-level difference locations.
+    """
+    matches, differences = compare_patch_content_detailed(local_patch, upstream_patch)
+    return matches, [difference.message for difference in differences]
+
+
+def compare_patch_content_detailed(
+    local_patch: str, upstream_patch: str
+) -> tuple[bool, list[PatchDifference]]:
+    """
+    Compare local patch against upstream and identify individual changed lines.
 
     Checks if there are substantive differences beyond context lines
     and line numbers.
@@ -116,40 +139,98 @@ def compare_patch_content(local_patch: str, upstream_patch: str) -> tuple[bool, 
     Returns:
         Tuple of (matches_upstream, differences) where:
         - matches_upstream: True if patches are substantively identical
-        - differences: List of detected differences
+        - differences: Summary and specific differences. ``local_line`` is the
+          1-based line number in ``local_patch`` when a local line is involved.
     """
-    differences = []
-
     local_hunks = extract_patch_hunks(local_patch)
     upstream_hunks = extract_patch_hunks(upstream_patch)
 
     if not local_hunks or not upstream_hunks:
-        return False, ["Could not extract hunks from one or both patches"]
+        return False, [PatchDifference("Could not extract hunks from one or both patches")]
 
-    # Extract only the meaningful content (+ and - lines, not context)
-    def get_meaningful_lines(hunks):
-        meaningful = []
-        for line in hunks:
-            if line.startswith(("+", "-")) and not line.startswith(("+++", "---")):
-                # Remove the leading +/- for comparison
-                meaningful.append(line[1:])
-        return set(meaningful)
+    local_changes = _extract_changed_lines(local_patch)
+    upstream_changes = _extract_changed_lines(upstream_patch)
+    differences = [
+        PatchDifference("Patch content differs from upstream (not just line numbers/context)")
+    ]
 
-    local_meaningful = get_meaningful_lines(local_hunks)
-    upstream_meaningful = get_meaningful_lines(upstream_hunks)
+    matcher = SequenceMatcher(
+        a=[change.content for change in local_changes],
+        b=[change.content for change in upstream_changes],
+        autojunk=False,
+    )
+    for operation, local_start, local_end, upstream_start, upstream_end in matcher.get_opcodes():
+        local_group = local_changes[local_start:local_end]
+        upstream_group = upstream_changes[upstream_start:upstream_end]
 
-    if local_meaningful != upstream_meaningful:
-        differences.append("Patch content differs from upstream (not just line numbers/context)")
+        if operation == "equal":
+            continue
 
-        # Find specific differences
-        only_in_local = local_meaningful - upstream_meaningful
-        only_in_upstream = upstream_meaningful - local_meaningful
-
-        if only_in_local:
-            differences.append(f"Lines added locally not in upstream: {len(only_in_local)} line(s)")
-        if only_in_upstream:
+        paired_count = min(len(local_group), len(upstream_group))
+        for index in range(paired_count):
+            local_change = local_group[index]
+            upstream_change = upstream_group[index]
             differences.append(
-                f"Lines from upstream missing locally: {len(only_in_upstream)} line(s)"
+                PatchDifference(
+                    f"Changed line: local {local_change.content!r}; "
+                    f"upstream {upstream_change.content!r}",
+                    local_line=local_change.line_number,
+                )
             )
 
-    return not differences, differences
+        for local_change in local_group[paired_count:]:
+            if local_change.content.startswith("+"):
+                message = f"Line added locally but absent upstream: {local_change.content!r}"
+            else:
+                message = f"Line removed locally but not upstream: {local_change.content!r}"
+            differences.append(PatchDifference(message, local_line=local_change.line_number))
+
+        for upstream_change in upstream_group[paired_count:]:
+            if upstream_change.content.startswith("+"):
+                message = f"Upstream line missing locally: {upstream_change.content!r}"
+            else:
+                message = f"Upstream removal missing locally: {upstream_change.content!r}"
+            differences.append(PatchDifference(message))
+
+    if len(differences) == 1:
+        return True, []
+    return False, differences
+
+
+@dataclass(frozen=True)
+class _PatchLine:
+    content: str
+    line_number: int
+
+
+def _extract_changed_lines(patch_content: str) -> list[_PatchLine]:
+    """Extract added and removed hunk lines, preserving their order and locations."""
+    changes = []
+    old_remaining = new_remaining = 0
+
+    for line_number, line in enumerate(patch_content.splitlines(), start=1):
+        hunk_match = _HUNK_HEADER_PATTERN.match(line)
+        if hunk_match:
+            old_remaining = int(hunk_match.group(1)) if hunk_match.group(1) else 1
+            new_remaining = int(hunk_match.group(2)) if hunk_match.group(2) else 1
+            continue
+
+        if old_remaining == 0 and new_remaining == 0:
+            continue
+
+        if line.startswith(" "):
+            old_remaining -= 1
+            new_remaining -= 1
+        elif line.startswith("-"):
+            changes.append(_PatchLine(line, line_number))
+            old_remaining -= 1
+        elif line.startswith("+"):
+            changes.append(_PatchLine(line, line_number))
+            new_remaining -= 1
+        else:
+            continue
+
+        old_remaining = max(old_remaining, 0)
+        new_remaining = max(new_remaining, 0)
+
+    return changes

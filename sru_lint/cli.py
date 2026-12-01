@@ -360,13 +360,30 @@ def output_console_feedback(feedback: list[FeedbackItem]):
                 )
 
                 if not item.span.is_empty():
+                    snippet_lines = item.span.lines_added
+                    snippet_line = next(
+                        (
+                            index
+                            for index, line in enumerate(snippet_lines, start=1)
+                            if line.line_number == item.span.start_line
+                        ),
+                        None,
+                    )
+                    if snippet_line is None:
+                        snippet_line = (
+                            item.span.start_line
+                            if 1 <= item.span.start_line <= len(snippet_lines)
+                            else 1
+                        )
+
                     render_snippet(
-                        code="\n".join([line.content for line in item.span.lines_added]),
+                        code="\n".join(line.content for line in snippet_lines),
                         title=f"File: {item.span.path}",
-                        highlight_lines=[item.span.start_line] if item.span.start_line >= 0 else [],
+                        start_line=snippet_lines[0].line_number or 1,
+                        highlight_lines=[snippet_line],
                         severity=item.severity,
                         annotations={
-                            item.span.start_line: [
+                            snippet_line: [
                                 (
                                     item.message,
                                     item.span.start_col if item.span.start_col >= 0 else 0,

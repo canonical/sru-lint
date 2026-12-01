@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, mock_open, patch
 
 from typer.testing import CliRunner
 
-from sru_lint.cli import app
-from sru_lint.common.feedback import FeedbackItem, Severity, SourceSpan
+from sru_lint.cli import app, output_console_feedback
+from sru_lint.common.feedback import FeedbackItem, Severity, SourceLine, SourceSpan
 from sru_lint.plugins.plugin_base import ProcessedFile
 
 os.environ["TERM"] = "dumb"
@@ -31,6 +31,33 @@ class TestCLI(unittest.TestCase):
         # Mock lines_added as empty list to avoid issues with snippet rendering
         mock_span.lines_added = []
         return mock_span
+
+    @patch("sru_lint.cli.render_snippet")
+    def test_feedback_snippet_maps_file_line_to_snippet_line(self, mock_render_snippet):
+        source_line = SourceLine(content="+changed", line_number=42, is_added=True)
+        span = SourceSpan(
+            path="debian/patches/fix.patch",
+            start_line=42,
+            start_col=1,
+            end_line=42,
+            end_col=1,
+            content=[source_line],
+            content_with_context=[source_line],
+        )
+        feedback = FeedbackItem(
+            message="Patch line differs from upstream",
+            span=span,
+            rule_id="PATCH008",
+            severity=Severity.WARNING,
+        )
+
+        with patch("sru_lint.cli.global_options.quiet", False):
+            output_console_feedback([feedback])
+
+        render_args = mock_render_snippet.call_args.kwargs
+        self.assertEqual(render_args["start_line"], 42)
+        self.assertEqual(render_args["highlight_lines"], [1])
+        self.assertIn(1, render_args["annotations"])
 
     @patch("sru_lint.cli.MadisonService")
     @patch("sru_lint.cli.process_patch_content")
