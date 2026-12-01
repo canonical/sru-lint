@@ -2,5 +2,14 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "MyST 5 requires Sphinx 8, but sphinx-config-options requires Sphinx 7",
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["myst-parser"],
+      "matchFileNames": ["docs/requirements.txt"],
+      "allowedVersions": "<5.0.0"
+    }
   ]
 }
