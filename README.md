@@ -8,6 +8,8 @@ Static analysis tool for Ubuntu SRU (Stable Release Update) patches — built to
 
 **[https://canonical-sru-lint.readthedocs-hosted.com/en/latest/](https://canonical-sru-lint.readthedocs-hosted.com/en/latest/)**
 
+See the [changelog](CHANGELOG.md) for release history.
+
 ## Quick Start
 
 ```bash
