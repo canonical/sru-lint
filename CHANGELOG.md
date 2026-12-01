@@ -20,6 +20,7 @@ commits.
 ### Fixed
 
 - Handle missing Launchpad bug task attributes.
+- Check bug targeting using task links when target resource attributes are missing.
 - Ignore GitLab mail trailers when comparing upstream patch hunks.
 
 ### Removed

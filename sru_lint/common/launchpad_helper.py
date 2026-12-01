@@ -6,6 +6,7 @@ Uses thread-local storage for connections (httplib2 is not thread-safe).
 
 import re
 import threading
+from urllib.parse import unquote, urlsplit
 
 from debian.debian_support import Version
 from launchpadlib import uris
@@ -244,33 +245,13 @@ class LaunchpadHelper:
             f"Checking if bug #{bug_number} is targeted at {package} in {distribution}"
         )
 
+        expected_path = f"/{self.API_VERSION}/ubuntu/{distribution.lower()}/+source/{package}"
         for task in bug.bug_tasks:
-            try:
-                target_name = getattr(task.target, "name", None)
-                bug_target_name = getattr(task, "bug_target_name", None)
-
-                if target_name is None or bug_target_name is None:
-                    self.logger.debug(
-                        f"Skipping task with missing target.name or bug_target_name: "
-                        f"target_name={target_name}, bug_target_name={bug_target_name}"
-                    )
-                    continue
-
-                self.logger.debug(
-                    f"Checking task: package={target_name}, bug_target_name={bug_target_name}"
-                )
-                # Normalize distribution names for comparison
-                package_match = target_name == package
-                # Check if distribution is in bug_target_name (case-insensitive)
-                dist_match = distribution.lower() in bug_target_name.lower()
-                if package_match and dist_match:
-                    self.logger.debug(
-                        f"Bug #{bug_number} is targeted at {package} in {distribution}"
-                    )
-                    return True
-            except Exception as e:
-                self.logger.warning(f"Error checking bug task for bug #{bug_number}: {e}")
-                continue
+            target_path = unquote(urlsplit(task.target_link).path)
+            self.logger.debug(f"Checking task target: {target_path}")
+            if target_path == expected_path:
+                self.logger.debug(f"Bug #{bug_number} is targeted at {package} in {distribution}")
+                return True
 
         self.logger.debug(f"Bug #{bug_number} is NOT targeted at {package} in {distribution}")
         return False
