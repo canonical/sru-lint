@@ -137,29 +137,30 @@ from sru_lint.common.feedback import FeedbackItem, Severity
 from sru_lint.common.errors import ErrorCode
 from sru_lint.common.logging import get_logger
 
+
 class MyPlugin(Plugin):
     """Description of what this plugin checks."""
-    
+
     def __init__(self):
         super().__init__()
         self.logger = get_logger("plugins.my-plugin")
-    
+
     def register_file_patterns(self):
         """Register file patterns this plugin should process."""
         self.add_file_pattern("debian/control")
         self.add_file_pattern("*.py")
-    
+
     def process_file(self, processed_file):
         """Process a single file."""
         self.logger.info(f"Processing file: {processed_file.path}")
-        
+
         # Your validation logic here
         if some_condition:
             feedback = FeedbackItem(
                 message="Issue description",
                 rule_id=ErrorCode.MY_ERROR_CODE,
                 severity=Severity.ERROR,
-                span=processed_file.source_span
+                span=processed_file.source_span,
             )
             self.feedback.append(feedback)
 ```
@@ -181,11 +182,12 @@ from unittest.mock import MagicMock
 from sru_lint.plugins.my_plugin import MyPlugin
 from sru_lint.plugins.plugin_base import ProcessedFile
 
+
 class TestMyPlugin(unittest.TestCase):
     def setUp(self):
         self.plugin = MyPlugin()
         self.plugin.feedback = []
-    
+
     def test_plugin_functionality(self):
         # Test your plugin logic
         pass
